@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Energie Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,700;1,9..144,300&display=swap');
+
+  :root {
+    --bg: #0d0f14;
+    --surface: #161a23;
+    --surface2: #1e2330;
+    --border: #2a3045;
+    --heat: #ff6b35;
+    --power: #4fc3f7;
+    --up: #4ade80;
+    --down: #f87171;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --accent: #ffd60a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    padding: 2rem;
+  }
+
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(1.8rem, 4vw, 2.8rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.25rem;
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 2.5rem;
+  }
+
+  .controls {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 2rem;
+    align-items: center;
+  }
+
+  .seg-group {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .seg-group button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    padding: 0.45rem 0.9rem;
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .seg-group button.active { background: var(--surface2); color: var(--text); }
+  .seg-group button:hover:not(.active) { color: var(--text); }
+
+  select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    padding: 0.45rem 0.9rem;
+    cursor: pointer;
+    letter-spacing: 0.05em;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  select:hover { border-color: var(--accent); }
+
+  .btn-edit {
+    margin-left: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--accent);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    padding: 0.45rem 1rem;
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .btn-edit:hover { border-color: var(--accent); background: rgba(255,214,10,0.07); }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.2rem 1.4rem;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .kpi::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+  .kpi.heat::before { background: var(--heat); }
+  .kpi.power::before { background: var(--power); }
+  .kpi.ratio::before { background: var(--accent); }
+
+  .kpi-label { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 0.5rem; }
+  .kpi-value { font-family: 'Fraunces', serif; font-size: 1.8rem; font-weight: 700; line-height: 1; margin-bottom: 0.5rem; }
+  .kpi.heat .kpi-value { color: var(--heat); }
+  .kpi.power .kpi-value { color: var(--power); }
+  .kpi.ratio .kpi-value { color: var(--accent); }
+  .kpi-delta { font-size: 0.7rem; display: flex; align-items: center; gap: 0.3rem; }
+  .kpi-delta.pos { color: var(--down); }
+  .kpi-delta.neg { color: var(--up); }
+  .kpi-delta.neutral { color: var(--muted); }
+
+  .chart-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.2rem;
+    margin-bottom: 1.2rem;
+  }
+
+  @media (max-width: 900px) { .chart-grid { grid-template-columns: 1fr; } }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.4rem;
+  }
+
+  .chart-card.wide { grid-column: 1 / -1; }
+
+  .chart-title {
+    font-size: 0.68rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    margin-bottom: 1.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .chart-title .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .chart-wrap { position: relative; height: 220px; }
+  .chart-wrap.tall { height: 280px; }
+
+  .yoy-table { width: 100%; border-collapse: collapse; font-size: 0.72rem; }
+  .yoy-table th { text-align: left; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.62rem; padding: 0 0.6rem 0.8rem; border-bottom: 1px solid var(--border); }
+  .yoy-table td { padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); }
+  .yoy-table tr:last-child td { border-bottom: none; }
+  .yoy-table tr:hover td { background: var(--surface2); }
+
+  .badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.65rem; font-weight: 500; }
+  .badge.up { background: rgba(248,113,113,0.15); color: var(--down); }
+  .badge.down { background: rgba(74,222,128,0.15); color: var(--up); }
+  .badge.flat { background: rgba(100,116,139,0.1); color: var(--muted); }
+
+  .footer { margin-top: 2rem; color: var(--muted); font-size: 0.62rem; letter-spacing: 0.08em; text-align: right; }
+
+  /* ── MODAL ── */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.75);
+    backdrop-filter: blur(4px);
+    z-index: 100;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 2rem 1rem;
+    overflow-y: auto;
+  }
+
+  .modal-overlay.open { display: flex; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    width: 100%;
+    max-width: 1100px;
+    overflow: hidden;
+    animation: slideUp 0.25s ease;
+    margin: auto;
+  }
+
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.4rem 1.8rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .modal-header h2 {
+    font-family: 'Fraunces', serif;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .modal-header-actions { display: flex; gap: 0.6rem; align-items: center; }
+
+  .btn {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    padding: 0.45rem 1rem;
+    border-radius: 7px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    transition: all 0.18s;
+  }
+
+  .btn-ghost { background: none; color: var(--muted); }
+  .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+  .btn-primary { background: var(--accent); color: #0d0f14; border-color: var(--accent); font-weight: 500; }
+  .btn-primary:hover { background: #ffe033; }
+  .btn-add { background: rgba(74,222,128,0.1); color: var(--up); border-color: rgba(74,222,128,0.3); }
+  .btn-add:hover { background: rgba(74,222,128,0.18); }
+
+  .btn-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 1.3rem; cursor: pointer; padding: 0.2rem 0.5rem;
+    transition: color 0.2s; line-height: 1;
+  }
+  .btn-close:hover { color: var(--text); }
+
+  .modal-body { padding: 1.4rem 1.8rem; }
+
+  .modal-hint {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    font-size: 0.68rem;
+    color: var(--muted);
+    margin-bottom: 1.2rem;
+    line-height: 1.6;
+  }
+  .modal-hint strong { color: var(--accent); }
+
+  .data-table-wrap { overflow-x: auto; max-height: 55vh; overflow-y: auto; }
+
+  .data-table { width: 100%; border-collapse: collapse; font-size: 0.7rem; }
+
+  .data-table thead { position: sticky; top: 0; z-index: 2; }
+
+  .data-table th {
+    background: var(--surface2);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.6rem;
+    padding: 0.6rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    text-align: left;
+  }
+
+  .data-table th.heat { color: var(--heat); }
+  .data-table th.power { color: var(--power); }
+
+  .data-table td {
+    padding: 0.3rem 0.3rem;
+    border-bottom: 1px solid rgba(42,48,69,0.5);
+    vertical-align: middle;
+  }
+
+  .data-table tr:hover td { background: rgba(30,35,48,0.5); }
+  .data-table tr.new-row td { background: rgba(74,222,128,0.03); }
+  .data-table tr.new-row:hover td { background: rgba(74,222,128,0.07); }
+
+  .cell-input {
+    background: var(--surface2);
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    padding: 0.3rem 0.5rem;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.15s;
+    min-width: 72px;
+  }
+
+  .cell-input:focus { border-color: var(--accent); background: #1e2330; }
+  .cell-input.wide { min-width: 92px; }
+  .cell-input.narrow { min-width: 58px; }
+  select.cell-input { min-width: 80px; padding: 0.3rem 0.3rem; }
+  .cell-input.heat { border-color: rgba(255,107,53,0.15); }
+  .cell-input.heat:focus { border-color: var(--heat); }
+  .cell-input.power { border-color: rgba(79,195,247,0.15); }
+  .cell-input.power:focus { border-color: var(--power); }
+
+  .row-actions { display: flex; justify-content: center; }
+
+  .btn-row {
+    background: none; border: none; cursor: pointer;
+    padding: 0.2rem 0.4rem; border-radius: 4px;
+    font-size: 0.8rem; line-height: 1;
+    transition: all 0.15s; color: var(--muted);
+  }
+  .btn-row:hover { background: rgba(248,113,113,0.15); color: var(--down); }
+
+  .modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.2rem 1.8rem;
+    border-top: 1px solid var(--border);
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .save-note { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.05em; }
+  .save-note.dirty { color: var(--accent); }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 2rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(10px);
+    background: var(--surface2);
+    border: 1px solid var(--up);
+    border-radius: 8px;
+    padding: 0.7rem 1.4rem;
+    font-size: 0.72rem;
+    color: var(--up);
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+    z-index: 200;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── PASSWORD SCREEN ── */
+  .pw-overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    z-index: 999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .pw-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 2.5rem 2.8rem;
+    width: 100%;
+    max-width: 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+  }
+
+  .pw-title {
+    font-family: 'Fraunces', serif;
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin-bottom: 0.1rem;
+  }
+
+  .pw-subtitle {
+    font-size: 0.68rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-top: -0.6rem;
+  }
+
+  .pw-label {
+    font-size: 0.65rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    margin-bottom: 0.4rem;
+  }
+
+  .pw-input {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.95rem;
+    padding: 0.65rem 0.9rem;
+    outline: none;
+    transition: border-color 0.2s;
+    letter-spacing: 0.1em;
+  }
+
+  .pw-input:focus { border-color: var(--accent); }
+  .pw-input.error { border-color: var(--down); animation: shake 0.3s ease; }
+
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+
+  .pw-btn {
+    width: 100%;
+    background: var(--accent);
+    color: #0d0f14;
+    border: none;
+    border-radius: 8px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 0.7rem;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .pw-btn:hover { background: #ffe033; }
+
+  .pw-error {
+    font-size: 0.68rem;
+    color: var(--down);
+    text-align: center;
+    min-height: 1rem;
+    letter-spacing: 0.05em;
+  }
+
+  .pw-hint {
+    font-size: 0.62rem;
+    color: var(--muted);
+    text-align: center;
+    letter-spacing: 0.05em;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<!-- ── PASSWORD SCREEN ── -->
+<div class="pw-overlay" id="pwOverlay">
+  <div class="pw-box">
+    <div>
+      <div class="pw-title">Energie­dashboard</div>
+      <div class="pw-subtitle">Fernwärme &amp; Strom · Privat</div>
+    </div>
+    <div>
+      <div class="pw-label">Passwort</div>
+      <input class="pw-input" type="password" id="pwInput" placeholder="••••••••" autocomplete="current-password">
+    </div>
+    <button class="pw-btn" id="pwBtn">Zugang öffnen</button>
+    <div class="pw-error" id="pwError"></div>
+    <div class="pw-hint">Nur für autorisierte Personen.<br>Kontaktiere den Eigentümer für Zugang.</div>
+  </div>
+</div>
+
+<h1>Energie­kosten­übersicht</h1>
+<p class="subtitle" id="dashSubtitle">Fernwärme &amp; Strom · 2022 – 2025</p>
+
+<div class="controls">
+  <div class="seg-group" id="metricGroup">
+    <button class="active" data-metric="cost">Kosten €</button>
+    <button data-metric="kwh">Verbrauch kWh</button>
+    <button data-metric="price">Preis €/kWh</button>
+  </div>
+  <div class="seg-group" id="viewGroup">
+    <button class="active" data-view="monthly">Monatlich</button>
+    <button data-view="annual">Jährlich</button>
+  </div>
+  <select id="yearFilter"></select>
+  <select id="monthFilter"></select>
+  <button class="btn-edit" id="btnEdit">✎&nbsp; Daten bearbeiten</button>
+</div>
+
+<div class="kpi-grid" id="kpiGrid"></div>
+
+<div class="chart-grid">
+  <div class="chart-card wide">
+    <div class="chart-title">
+      <span class="dot" style="background:var(--heat)"></span> Fernwärme
+      <span class="dot" style="background:var(--power); margin-left:0.8rem"></span> Strom
+      <span style="margin-left:auto;color:var(--muted);font-size:0.6rem" id="chartSubtitle"></span>
+    </div>
+    <div class="chart-wrap tall"><canvas id="mainChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-title">
+      <span class="dot" style="background:var(--accent)"></span> Vorjahresvergleich (%)
+    </div>
+    <div class="chart-wrap"><canvas id="yoyChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-title">
+      <span class="dot" style="background:var(--power)"></span> Anteile Gesamtkosten
+    </div>
+    <div class="chart-wrap"><canvas id="pieChart"></canvas></div>
+  </div>
+</div>
+
+<div class="chart-card">
+  <div class="chart-title">
+    <span class="dot" style="background:var(--accent)"></span>
+    Monatsvergleich Vorjahr — Kosten gesamt
+  </div>
+  <div style="overflow-x:auto">
+    <table class="yoy-table" id="yoyTable"></table>
+  </div>
+</div>
+
+<div class="footer" id="footerNote">Datenstand: Mappe1.xlsx · Alle Beträge in EUR</div>
+
+<!-- ── EDIT MODAL ── -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Daten bearbeiten</h2>
+      <div class="modal-header-actions">
+        <button class="btn btn-add" id="btnAddRow">＋ Neuer Monat</button>
+        <button class="btn-close" id="btnClose">✕</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="modal-hint">
+        <strong>So geht's:</strong> Werte direkt in der Tabelle bearbeiten.
+        Neuen Monat mit <strong>＋ Neuer Monat</strong> hinzufügen — Jahr und Monat werden automatisch vorgeschlagen.
+        €/kWh wird automatisch berechnet sobald Kosten und kWh ausgefüllt sind.
+        Änderungen erst nach <strong>Speichern &amp; aktualisieren</strong> sichtbar.
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Jahr</th>
+              <th>Monat</th>
+              <th class="heat">Fernwärme €</th>
+              <th class="heat">Fernwärme kWh</th>
+              <th class="heat">FW €/kWh</th>
+              <th class="power">Strom €</th>
+              <th class="power">Strom kWh</th>
+              <th class="power">Strom €/kWh</th>
+              <th style="width:36px"></th>
+            </tr>
+          </thead>
+          <tbody id="dataTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" id="btnCancel">Abbrechen</button>
+      <div style="display:flex;align-items:center;gap:1rem">
+        <span class="save-note" id="saveNote">Keine Änderungen</span>
+        <button class="btn btn-primary" id="btnSave">Speichern &amp; aktualisieren</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── PASSWORD ───────────────────────────────────────────────────────────────
+// Change this to your desired password:
+const PASSWORD = 'Campus2526!';
+
+// Simple hash check (obfuscates the password in the source)
+function hashStr(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = Math.imul(31, h) + s.charCodeAt(i) | 0;
+  return h.toString(36);
+}
+const PW_HASH = hashStr(PASSWORD);
+
+function checkAuth() {
+  return sessionStorage.getItem('energyDashAuth') === PW_HASH;
+}
+
+function unlock() {
+  sessionStorage.setItem('energyDashAuth', PW_HASH);
+  const overlay = document.getElementById('pwOverlay');
+  overlay.style.transition = 'opacity 0.4s ease';
+  overlay.style.opacity = '0';
+  setTimeout(() => overlay.remove(), 400);
+}
+
+document.getElementById('pwBtn').addEventListener('click', () => {
+  const val = document.getElementById('pwInput').value;
+  if (hashStr(val) === PW_HASH) {
+    unlock();
+  } else {
+    const inp = document.getElementById('pwInput');
+    const err = document.getElementById('pwError');
+    err.textContent = 'Falsches Passwort. Bitte erneut versuchen.';
+    inp.classList.add('error');
+    inp.value = '';
+    setTimeout(() => inp.classList.remove('error'), 400);
+  }
+});
+
+document.getElementById('pwInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('pwBtn').click();
+});
+
+// Auto-unlock if already authenticated in this session
+if (checkAuth()) unlock();
+const MONTHS = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+
+const INITIAL_RAW = [
+  [2022,"Januar",5394.80,54072,0.099771,8464.07,23277,0.298052],
+  [2022,"Februar",5596.72,40161,0.139357,8590.81,24523,0.287145],
+  [2022,"März",4651.70,31963,0.145534,10892.37,27510,0.324543],
+  [2022,"April",2221.28,17248,0.128785,9016.19,24922,0.296538],
+  [2022,"Mai",790.32,3960,0.199576,12608.94,34767,0.297270],
+  [2022,"Juni",452.21,2346,0.192758,11387.17,37266,0.305565],
+  [2022,"Juli",453.48,2076,0.218439,17910.48,43166,0.414921],
+  [2022,"August",545.73,2159,0.252770,19930.69,39388,0.506009],
+  [2022,"September",880.60,5263,0.167319,18110.27,36452,0.496825],
+  [2022,"Oktober",1493.62,9850,0.151637,11439.27,31097,0.367858],
+  [2022,"November",4230.28,26964,0.156886,9537.65,29833,0.319701],
+  [2022,"Dezember",5487.56,42061,0.130467,9089.32,28138,0.323027],
+  [2023,"Januar",6589.04,56961,0.115676,9477.59,30793,0.307784],
+  [2023,"Februar",3953.13,34553,0.114408,8268.37,28356,0.291592],
+  [2023,"März",2345.32,23023,0.101869,7371.39,30259,0.243610],
+  [2023,"April",1485.47,14698,0.101066,5678.07,24416,0.232555],
+  [2023,"Mai",777.00,6917,0.112332,7236.23,33548,0.215698],
+  [2023,"Juni",426.40,2360,0.180678,7469.45,36412,0.205137],
+  [2023,"Juli",420.04,2365,0.177607,7939.88,39170,0.202703],
+  [2023,"August",411.27,2399,0.171434,7352.94,36031,0.204073],
+  [2023,"September",446.04,2702,0.165078,7486.17,36226,0.206652],
+  [2023,"Oktober",1068.29,8462,0.126246,6879.19,31234,0.220247],
+  [2023,"November",4247.69,36598,0.116063,6426.46,29421,0.218431],
+  [2023,"Dezember",5029.20,46083,0.109134,5626.59,26014,0.216291],
+  [2024,"Januar",5786.24,52068,0.111129,6796.77,32186,0.211172],
+  [2024,"Februar",2812.47,27433,0.102521,5698.19,27848,0.204618],
+  [2024,"März",2332.41,20739,0.112465,5529.56,27194,0.203338],
+  [2024,"April",1561.47,12585,0.124074,4995.98,25289,0.197556],
+  [2024,"Mai",607.48,3974,0.152864,6184.59,29696,0.208263],
+  [2024,"Juni",344.56,2052,0.167914,7269.54,34643,0.209842],
+  [2024,"Juli",305.78,2227,0.137306,9806.10,44010,0.222815],
+  [2024,"August",281.11,1920,0.146411,8765.61,38503,0.227660],
+  [2024,"September",431.28,3735,0.115470,7632.34,32702,0.233391],
+  [2024,"Oktober",1153.35,10589,0.108920,6590.15,28552,0.230812],
+  [2024,"November",3491.24,32272,0.108182,6486.60,27426,0.236513],
+  [2024,"Dezember",4616.71,57839,0.079820,8303.68,26324,0.315441],
+  [2025,"Januar",7821.78,63408,0.123356,8263.78,30418,0.271674],
+  [2025,"Februar",3913.72,33725,0.116048,7567.91,27777,0.272452],
+  [2025,"März",2427.88,21313,0.113915,6184.21,26638,0.232158],
+  [2025,"April",1057.84,7705,0.137293,5518.48,24587,0.224447],
+  [2025,"Mai",834.42,5577,0.149618,6779.14,32315,0.209783],
+  [2025,"Juni",511.60,2642,0.193641,8860.50,38404,0.230718],
+  [2025,"Juli",556.84,2942,0.189273,10143.00,41403,0.244982],
+  [2025,"August",500.53,2657,0.188382,8617.40,38249,0.225297],
+  [2025,"September",729.09,4144,0.175939,7626.33,33914,0.224873],
+  [2025,"Oktober",1518.99,14394,0.105529,6814.18,29061,0.234479],
+  [2025,"November",3996.01,38526,0.103722,6916.30,28785,0.240274],
+  [2025,"Dezember",3927.88,40808,0.096253,7343.00,29695,0.247281],
+];
+
+// ── STATE ──────────────────────────────────────────────────────────────────
+let rawData = loadData();
+let data = parseData(rawData);
+let metric = 'cost', view = 'monthly', yearFilter = 'all', monthFilter = 'all';
+let mainChart, yoyChartInst, pieChartInst;
+let editRows = [];
+let isDirty = false;
+
+function loadData() {
+  try {
+    const s = localStorage.getItem('energieDash_v2');
+    if (s) return JSON.parse(s);
+  } catch(e) {}
+  return JSON.parse(JSON.stringify(INITIAL_RAW));
+}
+
+function saveData(rows) {
+  try { localStorage.setItem('energieDash_v2', JSON.stringify(rows)); } catch(e) {}
+}
+
+function parseData(raw) {
+  return raw.map(r => ({
+    year: +r[0], month: r[1], monthIdx: MONTHS.indexOf(r[1]),
+    heatCost: +r[2], heatKwh: +r[3], heatPrice: +r[4],
+    powerCost: +r[5], powerKwh: +r[6], powerPrice: +r[7],
+    totalCost: +r[2] + +r[5], totalKwh: +r[3] + +r[6]
+  }));
+}
+
+// ── HELPERS ────────────────────────────────────────────────────────────────
+const fmt = (n, unit='€') => {
+  if (unit === '€') return n >= 1000 ? (n/1000).toFixed(1)+'k €' : (+n).toFixed(0)+' €';
+  if (unit === 'kWh') return n >= 1000 ? (n/1000).toFixed(1)+'k kWh' : (+n).toFixed(0)+' kWh';
+  if (unit === '€/kWh') return (+n).toFixed(4)+' €/kWh';
+  return n;
+};
+const pct = n => (n >= 0 ? '+' : '') + (+n).toFixed(1) + '%';
+const getMetricKey = side => {
+  if (metric === 'cost') return side === 'heat' ? 'heatCost' : 'powerCost';
+  if (metric === 'kwh') return side === 'heat' ? 'heatKwh' : 'powerKwh';
+  return side === 'heat' ? 'heatPrice' : 'powerPrice';
+};
+const metricUnit = () => metric === 'cost' ? '€' : metric === 'kwh' ? 'kWh' : '€/kWh';
+const getYears = () => [...new Set(data.map(d=>d.year))].sort((a,b)=>a-b);
+
+// ── YEAR FILTER ────────────────────────────────────────────────────────────
+function buildYearFilter() {
+  const years = getYears();
+  const sel = document.getElementById('yearFilter');
+  const cur = yearFilter;
+  sel.innerHTML = '<option value="all">Alle Jahre</option>' +
+    years.map(y => `<option value="${y}"${y==cur?' selected':''}>${y}</option>`).join('');
+}
+
+function buildMonthFilter() {
+  const sel = document.getElementById('monthFilter');
+  const cur = monthFilter;
+  sel.innerHTML = '<option value="all">Alle Monate</option>' +
+    MONTHS.map(m => `<option value="${m}"${m===cur?' selected':''}>${m}</option>`).join('');
+}
+
+function getFiltered() {
+  let fd = data;
+  if (yearFilter !== 'all') fd = fd.filter(d => d.year == yearFilter);
+  if (monthFilter !== 'all') fd = fd.filter(d => d.month === monthFilter);
+  return fd;
+}
+
+function updateSubtitle() {
+  const years = getYears();
+  const monthPart = monthFilter !== 'all' ? ` · ${monthFilter}` : '';
+  document.getElementById('dashSubtitle').textContent =
+    `Fernwärme & Strom · ${years[0]} – ${years[years.length-1]}${monthPart}`;
+}
+
+// ── KPIs ───────────────────────────────────────────────────────────────────
+function renderKPIs() {
+  const filtered = getFiltered();
+  if (!filtered.length) {
+    document.getElementById('kpiGrid').innerHTML = '<div style="color:var(--muted);font-size:0.8rem;padding:1rem">Keine Daten für diese Auswahl.</div>';
+    return;
+  }
+
+  if (monthFilter !== 'all') {
+    // Single-month view: show one card per year, with YoY delta
+    const years = [...new Set(filtered.map(d=>d.year))].sort((a,b)=>a-b);
+    const kpis = years.map(y => {
+      const cur = filtered.find(d=>d.year===y);
+      const prev = data.find(d=>d.year===y-1&&d.month===monthFilter);
+      const dH = prev?(cur.heatCost-prev.heatCost)/prev.heatCost*100:null;
+      const dP = prev?(cur.powerCost-prev.powerCost)/prev.powerCost*100:null;
+      const dT = prev?(cur.totalCost-prev.totalCost)/prev.totalCost*100:null;
+      return `
+        <div class="kpi heat">
+          <div class="kpi-label">Fernwärme ${y}</div>
+          <div class="kpi-value" style="font-size:1.4rem">${fmt(cur.heatCost,'€')}</div>
+          <div class="kpi-delta ${dH===null?'neutral':dH>0?'pos':'neg'}">
+            ${dH===null?'—':dH>0?'▲':'▼'} ${dH===null?'—':pct(dH)}
+            <span style="color:var(--muted)">${prev?`vs. ${y-1}`:''}</span>
+          </div>
+        </div>
+        <div class="kpi power">
+          <div class="kpi-label">Strom ${y}</div>
+          <div class="kpi-value" style="font-size:1.4rem">${fmt(cur.powerCost,'€')}</div>
+          <div class="kpi-delta ${dP===null?'neutral':dP>0?'pos':'neg'}">
+            ${dP===null?'—':dP>0?'▲':'▼'} ${dP===null?'—':pct(dP)}
+            <span style="color:var(--muted)">${prev?`vs. ${y-1}`:''}</span>
+          </div>
+        </div>
+        <div class="kpi ratio">
+          <div class="kpi-label">Gesamt ${y}</div>
+          <div class="kpi-value" style="font-size:1.4rem">${fmt(cur.totalCost,'€')}</div>
+          <div class="kpi-delta ${dT===null?'neutral':dT>0?'pos':'neg'}">
+            ${dT===null?'—':dT>0?'▲':'▼'} ${dT===null?'—':pct(dT)}
+            <span style="color:var(--muted)">${prev?`vs. ${y-1}`:''}</span>
+          </div>
+        </div>`;
+    });
+    document.getElementById('kpiGrid').innerHTML = kpis.join('');
+    return;
+  }
+
+  // Standard aggregated view
+  const latestYear = Math.max(...filtered.map(d=>d.year));
+  const prevYear = latestYear - 1;
+  const lyData = filtered.filter(d => d.year === latestYear);
+  const pyData = data.filter(d => d.year === prevYear);
+  const sum = (arr, key) => arr.reduce((s,d) => s + d[key], 0);
+  const lyHeat = sum(lyData,'heatCost'), pyHeat = sum(pyData.filter(d=>lyData.some(l=>l.month===d.month)),'heatCost');
+  const lyPower = sum(lyData,'powerCost'), pyPower = sum(pyData.filter(d=>lyData.some(l=>l.month===d.month)),'powerCost');
+  const lyTotal = lyHeat+lyPower, pyTotal = pyHeat+pyPower;
+  const dH = pyHeat?(lyHeat-pyHeat)/pyHeat*100:0;
+  const dP = pyPower?(lyPower-pyPower)/pyPower*100:0;
+  const dT = pyTotal?(lyTotal-pyTotal)/pyTotal*100:0;
+  const lyAvgHP = lyData.reduce((s,d)=>s+d.heatPrice,0)/lyData.length;
+  const pyM = pyData.filter(d=>lyData.some(l=>l.month===d.month));
+  const pyAvgHP = pyM.length?pyM.reduce((s,d)=>s+d.heatPrice,0)/pyM.length:0;
+  const dHP = pyAvgHP?(lyAvgHP-pyAvgHP)/pyAvgHP*100:0;
+  const kpis=[
+    {cls:'heat',label:`Fernwärme ${latestYear}`,value:fmt(lyHeat,'€'),delta:dH,sub:`vs. ${prevYear}`},
+    {cls:'power',label:`Strom ${latestYear}`,value:fmt(lyPower,'€'),delta:dP,sub:`vs. ${prevYear}`},
+    {cls:'ratio',label:'Gesamtkosten',value:fmt(lyTotal,'€'),delta:dT,sub:`vs. ${prevYear}`},
+    {cls:'heat',label:'Ø Fernwärme €/kWh',value:lyAvgHP.toFixed(4)+' €',delta:dHP,sub:`vs. ${prevYear}`},
+  ];
+  document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`
+    <div class="kpi ${k.cls}">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-delta ${k.delta>0?'pos':k.delta<0?'neg':'neutral'}">
+        ${k.delta>0?'▲':k.delta<0?'▼':'—'} ${pct(k.delta)} <span style="color:var(--muted)">${k.sub}</span>
+      </div>
+    </div>`).join('');
+}
+
+// ── MAIN CHART ─────────────────────────────────────────────────────────────
+function renderMainChart() {
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  if (mainChart) mainChart.destroy();
+  const hKey=getMetricKey('heat'), pKey=getMetricKey('power');
+  const YEARS = getYears();
+  let labels, hS, pS;
+
+  if (monthFilter !== 'all') {
+    // Month selected: show that month across all years (or just the selected year)
+    const fd = getFiltered();
+    labels = fd.map(d => String(d.year));
+    hS = fd.map(d=>d[hKey]); pS = fd.map(d=>d[pKey]);
+    document.getElementById('chartSubtitle').textContent =
+      `${monthFilter}${yearFilter!=='all'?' '+yearFilter:' · alle Jahre'}`;
+  } else if (view==='annual') {
+    const yearData = yearFilter==='all' ? data : data.filter(d=>d.year==yearFilter);
+    const usedYears = [...new Set(yearData.map(d=>d.year))].sort((a,b)=>a-b);
+    labels=usedYears.map(String);
+    hS=usedYears.map(y=>data.filter(d=>d.year===y).reduce((s,d)=>s+d[hKey],0));
+    pS=usedYears.map(y=>data.filter(d=>d.year===y).reduce((s,d)=>s+d[pKey],0));
+    document.getElementById('chartSubtitle').textContent='Jahressummen';
+  } else {
+    const fd=yearFilter==='all'?data:data.filter(d=>d.year==yearFilter);
+    labels=fd.map(d=>yearFilter==='all'?`${d.month.substr(0,3)} ${d.year}`:d.month.substr(0,3));
+    hS=fd.map(d=>d[hKey]); pS=fd.map(d=>d[pKey]);
+    document.getElementById('chartSubtitle').textContent=
+      yearFilter==='all'?'Monatliche Entwicklung (alle Jahre)':`Monatliche Werte ${yearFilter}`;
+  }
+  mainChart = new Chart(ctx,{
+    type: monthFilter!=='all' ? 'bar' : 'line',
+    data:{labels,datasets:[
+      {label:'Fernwärme',data:hS,borderColor:'#ff6b35',backgroundColor:'rgba(255,107,53,0.7)',borderWidth:monthFilter!=='all'?0:2,pointRadius:3,pointHoverRadius:6,tension:0.3,fill:monthFilter==='all',borderRadius:monthFilter!=='all'?5:0},
+      {label:'Strom',data:pS,borderColor:'#4fc3f7',backgroundColor:'rgba(79,195,247,0.7)',borderWidth:monthFilter!=='all'?0:2,pointRadius:3,pointHoverRadius:6,tension:0.3,fill:monthFilter==='all',borderRadius:monthFilter!=='all'?5:0}
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{labels:{color:'#94a3b8',font:{family:'DM Mono',size:11},boxWidth:12}},
+        tooltip:{backgroundColor:'#1e2330',borderColor:'#2a3045',borderWidth:1,titleColor:'#e2e8f0',bodyColor:'#94a3b8',padding:10,
+          callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y,metricUnit())}`}}
+      },
+      scales:{
+        x:{ticks:{color:'#64748b',font:{family:'DM Mono',size:10},maxRotation:45},grid:{color:'#1e2330'}},
+        y:{ticks:{color:'#64748b',font:{family:'DM Mono',size:10},callback:v=>fmt(v,metricUnit())},grid:{color:'#1e2330'}}
+      }
+    }
+  });
+}
+
+// ── YOY CHART ──────────────────────────────────────────────────────────────
+function renderYoyChart() {
+  const ctx = document.getElementById('yoyChart').getContext('2d');
+  if (yoyChartInst) yoyChartInst.destroy();
+  const YEARS=getYears();
+  const pairs=YEARS.slice(1).map((y,i)=>[YEARS[i],y]);
+  const labels=pairs.map(p=>`${p[0]}→${p[1]}`);
+  const hD=pairs.map(([py,ly])=>{
+    const p=data.filter(d=>d.year===py).reduce((s,d)=>s+d.heatCost,0);
+    const l=data.filter(d=>d.year===ly).reduce((s,d)=>s+d.heatCost,0);
+    return p?((l-p)/p*100):0;
+  });
+  const pD=pairs.map(([py,ly])=>{
+    const p=data.filter(d=>d.year===py).reduce((s,d)=>s+d.powerCost,0);
+    const l=data.filter(d=>d.year===ly).reduce((s,d)=>s+d.powerCost,0);
+    return p?((l-p)/p*100):0;
+  });
+  yoyChartInst=new Chart(ctx,{
+    type:'bar',
+    data:{labels,datasets:[
+      {label:'Fernwärme %',data:hD,backgroundColor:hD.map(v=>v>0?'rgba(255,107,53,0.7)':'rgba(74,222,128,0.7)'),borderRadius:4},
+      {label:'Strom %',data:pD,backgroundColor:pD.map(v=>v>0?'rgba(248,113,113,0.7)':'rgba(74,222,128,0.5)'),borderRadius:4},
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{
+        legend:{labels:{color:'#94a3b8',font:{family:'DM Mono',size:10},boxWidth:10}},
+        tooltip:{backgroundColor:'#1e2330',borderColor:'#2a3045',borderWidth:1,titleColor:'#e2e8f0',bodyColor:'#94a3b8',
+          callbacks:{label:c=>` ${c.dataset.label}: ${pct(c.parsed.y)}`}}
+      },
+      scales:{
+        x:{ticks:{color:'#64748b',font:{family:'DM Mono',size:10}},grid:{color:'#1e2330'}},
+        y:{ticks:{color:'#64748b',font:{family:'DM Mono',size:10},callback:v=>pct(v)},grid:{color:'#1e2330'}}
+      }
+    }
+  });
+}
+
+// ── PIE CHART ──────────────────────────────────────────────────────────────
+function renderPieChart() {
+  const ctx=document.getElementById('pieChart').getContext('2d');
+  if (pieChartInst) pieChartInst.destroy();
+  const fd=getFiltered();
+  const tH=fd.reduce((s,d)=>s+d.heatCost,0), tP=fd.reduce((s,d)=>s+d.powerCost,0);
+  pieChartInst=new Chart(ctx,{
+    type:'doughnut',
+    data:{labels:['Fernwärme','Strom'],datasets:[{data:[tH,tP],backgroundColor:['rgba(255,107,53,0.8)','rgba(79,195,247,0.8)'],borderColor:['#ff6b35','#4fc3f7'],borderWidth:1,hoverOffset:8}]},
+    options:{
+      responsive:true,maintainAspectRatio:false,cutout:'65%',
+      plugins:{
+        legend:{position:'bottom',labels:{color:'#94a3b8',font:{family:'DM Mono',size:10},boxWidth:10,padding:12}},
+        tooltip:{backgroundColor:'#1e2330',borderColor:'#2a3045',borderWidth:1,titleColor:'#e2e8f0',bodyColor:'#94a3b8',
+          callbacks:{label:c=>` ${c.label}: ${fmt(c.parsed,'€')} (${(c.parsed/(tH+tP)*100).toFixed(1)}%)`}}
+      }
+    }
+  });
+}
+
+// ── YOY TABLE ──────────────────────────────────────────────────────────────
+function renderYoyTable() {
+  const YEARS=getYears();
+  const allPairs=YEARS.slice(1).map((y,i)=>[YEARS[i],y]);
+  const pairs=yearFilter==='all'?allPairs:(()=>{
+    const idx=YEARS.indexOf(+yearFilter);
+    return idx<=0?[]:[[ YEARS[idx-1], +yearFilter ]];
+  })();
+  if (!pairs.length) {
+    document.getElementById('yoyTable').innerHTML='<tr><td style="color:var(--muted);padding:1rem">Kein Vorjahr verfügbar</td></tr>';
+    return;
+  }
+
+  // If month filter active: show only that month's row across year pairs
+  const monthsToShow = monthFilter !== 'all' ? [monthFilter] : MONTHS;
+
+  const headers=`<thead><tr><th>Monat</th>${pairs.map(p=>`<th>${p[0]}</th><th>${p[1]}</th><th>Δ</th>`).join('')}</tr></thead>`;
+  const rows=monthsToShow.map(m=>{
+    const cells=pairs.map(([py,ly])=>{
+      const pd=data.find(d=>d.year===py&&d.month===m), ld=data.find(d=>d.year===ly&&d.month===m);
+      if(!pd||!ld) return `<td>–</td><td>–</td><td>–</td>`;
+      const delta=(ld.totalCost-pd.totalCost)/pd.totalCost*100;
+      const cls=delta>5?'up':delta<-5?'down':'flat';
+      return `<td style="color:var(--heat)">${fmt(pd.totalCost,'€')}</td><td style="color:var(--power)">${fmt(ld.totalCost,'€')}</td><td><span class="badge ${cls}">${delta>0?'▲':delta<0?'▼':'—'} ${pct(delta)}</span></td>`;
+    }).join('');
+    return `<tr><td style="color:var(--muted)">${m.substr(0,3)}</td>${cells}</tr>`;
+  });
+  document.getElementById('yoyTable').innerHTML=headers+'<tbody>'+rows.join('')+'</tbody>';
+}
+
+function renderAll() {
+  buildYearFilter();
+  buildMonthFilter();
+  updateSubtitle();
+  renderKPIs();
+  renderMainChart();
+  renderYoyChart();
+  renderPieChart();
+  renderYoyTable();
+}
+
+// ── EDIT MODAL ─────────────────────────────────────────────────────────────
+function openModal() {
+  editRows = rawData.map(r => [...r]);
+  isDirty = false;
+  buildEditTable();
+  document.getElementById('modalOverlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  updateSaveNote();
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+function buildEditTable() {
+  const years = getYears();
+  const maxYear = Math.max(...years) + 2;
+  const yearOpts = [];
+  for (let y = 2022; y <= maxYear; y++) yearOpts.push(y);
+
+  const tbody = document.getElementById('dataTableBody');
+  tbody.innerHTML = editRows.map((r, i) => rowHTML(r, i, yearOpts)).join('');
+}
+
+function rowHTML(r, i, yearOpts) {
+  if (!yearOpts) {
+    const years = getYears();
+    const maxYear = Math.max(...years) + 2;
+    yearOpts = [];
+    for (let y = 2022; y <= maxYear; y++) yearOpts.push(y);
+  }
+  const ySelect = yearOpts.map(y => `<option value="${y}"${+r[0]==y?' selected':''}>${y}</option>`).join('');
+  const mSelect = MONTHS.map(m => `<option value="${m}"${r[1]===m?' selected':''}>${m}</option>`).join('');
+  const v = f => (r[f]!==''&&r[f]!==undefined&&r[f]!==null) ? +r[f] : '';
+  const fd = (val, dec) => val!==''&&val!==undefined ? (+val).toFixed(dec) : '';
+  return `<tr data-idx="${i}">
+    <td><select class="cell-input narrow" data-field="0" data-idx="${i}">${ySelect}</select></td>
+    <td><select class="cell-input wide" data-field="1" data-idx="${i}">${mSelect}</select></td>
+    <td><input class="cell-input heat" type="number" step="0.01" data-field="2" data-idx="${i}" value="${fd(r[2],2)}" placeholder="0.00"></td>
+    <td><input class="cell-input heat" type="number" step="1"    data-field="3" data-idx="${i}" value="${r[3]!==''?+r[3]:''}" placeholder="0"></td>
+    <td><input class="cell-input heat narrow" type="number" step="0.000001" data-field="4" data-idx="${i}" value="${fd(r[4],6)}" placeholder="auto"></td>
+    <td><input class="cell-input power" type="number" step="0.01" data-field="5" data-idx="${i}" value="${fd(r[5],2)}" placeholder="0.00"></td>
+    <td><input class="cell-input power" type="number" step="1"    data-field="6" data-idx="${i}" value="${r[6]!==''?+r[6]:''}" placeholder="0"></td>
+    <td><input class="cell-input power narrow" type="number" step="0.000001" data-field="7" data-idx="${i}" value="${fd(r[7],6)}" placeholder="auto"></td>
+    <td><div class="row-actions"><button class="btn-row" data-delete="${i}" title="Löschen">✕</button></div></td>
+  </tr>`;
+}
+
+document.getElementById('dataTableBody').addEventListener('input', function(e) {
+  const el = e.target;
+  const idx = +el.dataset.idx;
+  const field = +el.dataset.field;
+  if (isNaN(idx)||isNaN(field)) return;
+
+  editRows[idx][field] = el.type === 'number' ? (el.value === '' ? '' : +el.value) : el.value;
+
+  // Auto-calc €/kWh
+  if (field === 2 || field === 3) {
+    const cost = +editRows[idx][2], kwh = +editRows[idx][3];
+    if (cost > 0 && kwh > 0) {
+      const p = cost / kwh;
+      editRows[idx][4] = p;
+      const inp = document.querySelector(`[data-field="4"][data-idx="${idx}"]`);
+      if (inp) inp.value = p.toFixed(6);
+    }
+  }
+  if (field === 5 || field === 6) {
+    const cost = +editRows[idx][5], kwh = +editRows[idx][6];
+    if (cost > 0 && kwh > 0) {
+      const p = cost / kwh;
+      editRows[idx][7] = p;
+      const inp = document.querySelector(`[data-field="7"][data-idx="${idx}"]`);
+      if (inp) inp.value = p.toFixed(6);
+    }
+  }
+
+  isDirty = true;
+  updateSaveNote();
+});
+
+document.getElementById('dataTableBody').addEventListener('click', function(e) {
+  const btn = e.target.closest('[data-delete]');
+  if (!btn) return;
+  const idx = +btn.dataset.delete;
+  editRows.splice(idx, 1);
+  isDirty = true;
+  buildEditTable();
+  updateSaveNote();
+});
+
+function addNewRow() {
+  const last = editRows[editRows.length - 1];
+  const lastYear = last ? +last[0] : 2025;
+  const lastMIdx = last ? MONTHS.indexOf(last[1]) : 11;
+  const nextMIdx = (lastMIdx + 1) % 12;
+  const nextYear = nextMIdx === 0 ? lastYear + 1 : lastYear;
+  editRows.push([nextYear, MONTHS[nextMIdx], '', '', '', '', '', '']);
+  isDirty = true;
+  buildEditTable();
+  updateSaveNote();
+  // scroll to new row and focus first numeric input
+  setTimeout(() => {
+    const wrap = document.querySelector('.data-table-wrap');
+    wrap.scrollTo({ top: wrap.scrollHeight, behavior: 'smooth' });
+    const newIdx = editRows.length - 1;
+    const inp = document.querySelector(`[data-field="2"][data-idx="${newIdx}"]`);
+    if (inp) inp.focus();
+  }, 60);
+}
+
+function updateSaveNote() {
+  const note = document.getElementById('saveNote');
+  if (isDirty) {
+    note.textContent = `${editRows.length} Einträge · ungespeichert`;
+    note.className = 'save-note dirty';
+  } else {
+    note.textContent = `${editRows.length} Einträge`;
+    note.className = 'save-note';
+  }
+}
+
+function saveAndApply() {
+  // sort chronologically
+  editRows.sort((a,b) => {
+    const yd = +a[0] - +b[0];
+    if (yd !== 0) return yd;
+    return MONTHS.indexOf(a[1]) - MONTHS.indexOf(b[1]);
+  });
+  rawData = editRows.map(r => [...r]);
+  saveData(rawData);
+  data = parseData(rawData);
+  renderAll();
+  closeModal();
+  showToast('✓ Gespeichert — Dashboard aktualisiert');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// ── EVENTS ─────────────────────────────────────────────────────────────────
+document.getElementById('btnEdit').addEventListener('click', openModal);
+document.getElementById('btnClose').addEventListener('click', closeModal);
+document.getElementById('btnCancel').addEventListener('click', closeModal);
+document.getElementById('btnAddRow').addEventListener('click', addNewRow);
+document.getElementById('btnSave').addEventListener('click', saveAndApply);
+document.getElementById('modalOverlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modalOverlay')) closeModal();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+document.getElementById('metricGroup').addEventListener('click', e => {
+  if (!e.target.dataset.metric) return;
+  metric = e.target.dataset.metric;
+  document.querySelectorAll('#metricGroup button').forEach(b=>b.classList.toggle('active',b===e.target));
+  renderAll();
+});
+document.getElementById('viewGroup').addEventListener('click', e => {
+  if (!e.target.dataset.view) return;
+  view = e.target.dataset.view;
+  document.querySelectorAll('#viewGroup button').forEach(b=>b.classList.toggle('active',b===e.target));
+  renderMainChart();
+});
+document.getElementById('yearFilter').addEventListener('change', e => {
+  yearFilter = e.target.value;
+  renderAll();
+});
+document.getElementById('monthFilter').addEventListener('change', e => {
+  monthFilter = e.target.value;
+  renderAll();
+});
+
+// ── INIT ───────────────────────────────────────────────────────────────────
+renderAll();
+</script>
+</body>
+</html>
